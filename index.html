@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Presentation Tabulator</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    input[type=number]::-webkit-inner-spin-button,
+    input[type=number]::-webkit-outer-spin-button { opacity: 1; }
+    .locked-row { background-color: #f8fafc; border-color: #cbd5e1; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen font-sans">
+
+  <!-- Top Navbar -->
+  <header class="bg-indigo-900 text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-3xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h1 class="text-lg font-bold tracking-tight">🏆 Presentation Tabulator</h1>
+        <p class="text-xs text-indigo-200" id="syncStatus">Connecting to Google Sheets...</p>
+      </div>
+      <div id="activeJudgeBadge" class="hidden flex items-center gap-2 bg-indigo-800 px-3 py-1.5 rounded-full text-sm">
+        <span>👤 <strong id="currentJudgeLabel"></strong></span>
+        <button onclick="switchJudge()" class="text-xs bg-indigo-600 hover:bg-indigo-500 px-2 py-0.5 rounded text-white transition">Switch</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-3xl mx-auto p-4 pb-24">
+
+    <!-- Loading Overlay -->
+    <div id="loadingScreen" class="bg-white rounded-xl shadow p-8 text-center my-8">
+      <div class="animate-spin rounded-full h-10 w-10 border-b-2 border-indigo-700 mx-auto mb-3"></div>
+      <p class="text-slate-600 font-medium">Syncing database with Google Sheets...</p>
+    </div>
+
+    <!-- SCREEN 1: Judge Selection & Registration -->
+    <section id="loginScreen" class="hidden bg-white rounded-xl shadow-md p-6 my-6">
+      <h2 class="text-xl font-bold text-slate-800 mb-1">Judge Check-In</h2>
+      <p class="text-sm text-slate-500 mb-6">Select your name if you already registered, or enter your name below to begin.</p>
+
+      <!-- Existing Judges List -->
+      <div id="existingJudgesWrapper" class="mb-6 hidden">
+        <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
+          Already Registered (Tap to Resume Session)
+        </label>
+        <div id="existingJudgesList" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+        <div class="relative flex py-5 items-center">
+          <div class="flex-grow border-t border-slate-200"></div>
+          <span class="flex-shrink mx-4 text-xs text-slate-400 uppercase">Or Register New Judge</span>
+          <div class="flex-grow border-t border-slate-200"></div>
+        </div>
+      </div>
+
+      <!-- New Registration Form -->
+      <form onsubmit="registerNewJudge(event)" class="flex flex-col sm:flex-row gap-3">
+        <input
+          type="text"
+          id="newJudgeName"
+          required
+          placeholder="Enter Judge Full Name..."
+          class="flex-1 border border-slate-300 rounded-lg px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-indigo-500"
+        />
+        <button
+          type="submit"
+          id="registerBtn"
+          class="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-6 py-3 rounded-lg transition shadow-sm"
+        >
+          Start Judging
+        </button>
+      </form>
+    </section>
+
+    <!-- SCREEN 2: Scoring Dashboard -->
+    <section id="scoringScreen" class="hidden space-y-5">
+
+      <!-- Participant Stepper Tabs -->
+      <div class="bg-white rounded-xl shadow-sm p-3">
+        <div class="flex items-center justify-between mb-2 px-1">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Participants (In Order)</span>
+          <span class="text-xs font-medium text-indigo-600" id="progressText">Group 1 of 4</span>
+        </div>
+        <div id="participantTabs" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
+      </div>
+
+      <!-- Current Participant Card -->
+      <div class="bg-white rounded-xl shadow-md overflow-hidden">
+        <div class="bg-slate-800 text-white px-5 py-4 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span class="text-xs uppercase tracking-wider text-slate-400 block">Now Judging</span>
+            <h2 id="participantTitle" class="text-xl font-bold"></h2>
+          </div>
+          <span id="committedBadge" class="hidden bg-emerald-500 text-white text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wide">
+            ✓ Committed
+          </span>
+        </div>
+
+        <!-- Criteria List -->
+        <div id="criteriaContainer" class="divide-y divide-slate-200 p-4 sm:p-6 space-y-4"></div>
+
+        <!-- Total & Commit Footer -->
+        <div class="bg-slate-50 border-t border-slate-200 px-5 py-4 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div class="text-center sm:text-left">
+            <span class="text-xs uppercase font-semibold text-slate-500 block">Total Score</span>
+            <div class="text-3xl font-extrabold text-indigo-900">
+              <span id="totalScoreDisplay">0</span><span class="text-lg font-medium text-slate-400"> / 100%</span>
+            </div>
+          </div>
+
+          <button
+            id="commitBtn"
+            onclick="openConfirmModal()"
+            class="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold px-6 py-3.5 rounded-xl shadow transition text-base"
+          >
+            Commit Final Score & Next →
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 3: All Groups Completed -->
+    <section id="completedScreen" class="hidden bg-white rounded-xl shadow-md p-8 text-center my-6 space-y-4">
+      <div class="text-5xl">🎉</div>
+      <h2 class="text-2xl font-bold text-slate-800">All Participants Scored!</h2>
+      <p class="text-slate-600 max-w-md mx-auto">
+        Thank you, <strong id="doneJudgeName"></strong>. All 4 groups have been committed to Google Sheets.
+      </p>
+      <div class="pt-2">
+        <button onclick="reviewScores()" class="bg-indigo-100 hover:bg-indigo-200 text-indigo-800 font-semibold px-5 py-2.5 rounded-lg transition">
+          Review Submitted Scores
+        </button>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Final Confirmation Modal -->
+  <div id="confirmModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 space-y-4">
+      <h3 class="text-xl font-bold text-slate-900">Confirm Final Score</h3>
+      <p class="text-sm text-slate-600">
+        You are about to lock and commit your final score for <strong id="modalParticipantName" class="text-slate-900"></strong>. Once committed, scores cannot be edited.
+      </p>
+      <div class="bg-slate-50 rounded-lg p-3 border border-slate-200 text-sm space-y-1" id="modalSummaryList"></div>
+      <div class="flex justify-between items-center pt-2 border-t border-slate-100">
+        <span class="font-bold text-slate-700">Final Total:</span>
+        <span class="text-2xl font-extrabold text-emerald-600" id="modalTotalScore">0%</span>
+      </div>
+      <div class="flex gap-3 pt-2">
+        <button onclick="closeConfirmModal()" class="flex-1 bg-slate-200 hover:bg-slate-300 text-slate-800 font-semibold py-2.5 rounded-lg transition">
+          Cancel
+        </button>
+        <button id="confirmCommitBtn" onclick="executeFinalCommit()" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-lg transition">
+          Yes, Commit Score
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // PASTE YOUR GOOGLE APPS SCRIPT WEB APP URL BELOW:
+    const SCRIPT_URL = "YOUR_GOOGLE_APPS_SCRIPT_WEB_APP_URL";
+    // =========================================================================
+
+    const PARTICIPANTS = [
+      "Business Center, CAR and CXP",
+      "Sales / Marketing",
+      "O&M / SLI/SLR",
+      "Finance / HR / SCM"
+    ];
+
+    const CRITERIA_CONFIG = [
+      { key: "creativity", label: "Creativity & Originality", max: 25 },
+      { key: "choreography", label: "Choreography & Synchronization", max: 25 },
+      { key: "entertainment", label: "Entertainment Value & Audience Impact", max: 20 },
+      { key: "costume", label: "Costume & Visual Presentation", max: 15 },
+      { key: "teamwork", label: "Teamwork & Participation", max: 10 },
+      { key: "overall", label: "Overall Performance", max: 5 }
+    ];
+
+    let appState = {
+      judges: [],
+      scores: [], // Array from Google Sheets
+      currentJudge: localStorage.getItem("tabulator_judge") || "",
+      currentIndex: 0
+    };
+
+    // Initialize App
+    window.addEventListener("DOMContentLoaded", () => {
+      fetchDatabase();
+    });
+
+    async function fetchDatabase() {
+      setSyncStatus("Syncing with Google Sheets...");
+      try {
+        const res = await fetch(SCRIPT_URL);
+        const data = await res.json();
+        appState.judges = data.judges || [];
+        appState.scores = data.scores || [];
+
+        document.getElementById("loadingScreen").classList.add("hidden");
+        setSyncStatus("Connected • Live Sync Active");
+
+        // Check if cached judge still exists (in case admin reset the sheet)
+        if (appState.currentJudge && appState.judges.includes(appState.currentJudge)) {
+          startJudgeSession(appState.currentJudge);
+        } else {
+          localStorage.removeItem("tabulator_judge");
+          appState.currentJudge = "";
+          renderLoginScreen();
+        }
+      } catch (err) {
+        setSyncStatus("Connection error. Check Script URL.");
+        console.error(err);
+      }
+    }
+
+    function setSyncStatus(msg) {
+      document.getElementById("syncStatus").textContent = msg;
+    }
+
+    // --- SCREEN 1: JUDGE REGISTRATION / SELECTION ---
+    function renderLoginScreen() {
+      document.getElementById("loginScreen").classList.remove("hidden");
+      document.getElementById("scoringScreen").classList.add("hidden");
+      document.getElementById("completedScreen").classList.add("hidden");
+      document.getElementById("activeJudgeBadge").classList.add("hidden");
+
+      const wrapper = document.getElementById("existingJudgesWrapper");
+      const list = document.getElementById("existingJudgesList");
+      list.innerHTML = "";
+
+      if (appState.judges.length > 0) {
+        wrapper.classList.remove("hidden");
+        appState.judges.forEach(judge => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "flex items-center justify-between border border-indigo-200 bg-indigo-50/60 hover:bg-indigo-100 text-indigo-950 font-semibold px-4 py-3 rounded-lg text-left transition";
+          btn.innerHTML = `<span>👤 ${escapeHtml(judge)}</span><span class="text-xs text-indigo-600 font-bold">Resume →</span>`;
+          btn.onclick = () => startJudgeSession(judge);
+          list.appendChild(btn);
+        });
+      } else {
+        wrapper.classList.add("hidden");
+      }
+    }
+
+    async function registerNewJudge(e) {
+      e.preventDefault();
+      const input = document.getElementById("newJudgeName");
+      const rawName = input.value.trim();
+      if (!rawName) return;
+
+      // Prevent duplicate locally first
+      const existing = appState.judges.find(j => j.toLowerCase() === rawName.toLowerCase());
+      if (existing) {
+        startJudgeSession(existing);
+        return;
+      }
+
+      const btn = document.getElementById("registerBtn");
+      btn.disabled = true;
+      btn.textContent = "Registering...";
+      setSyncStatus("Registering judge...");
+
+      try {
+        const res = await fetch(SCRIPT_URL, {
+          method: "POST",
+          body: JSON.stringify({ action: "registerJudge", judge: rawName })
+        });
+        const result = await res.json();
+        const confirmedName = result.judge || rawName;
+        if (!appState.judges.includes(confirmedName)) {
+          appState.judges.push(confirmedName);
+        }
+        input.value = "";
+        startJudgeSession(confirmedName);
+        setSyncStatus("Connected • Judge Registered");
+      } catch (err) {
+        alert("Failed to register judge. Please try again.");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Start Judging";
+      }
+    }
+
+    function switchJudge() {
+      localStorage.removeItem("tabulator_judge");
+      appState.currentJudge = "";
+      renderLoginScreen();
+    }
+
+    function startJudgeSession(judgeName) {
+      appState.currentJudge = judgeName;
+      localStorage.setItem("tabulator_judge", judgeName);
+
+      document.getElementById("currentJudgeLabel").textContent = judgeName;
+      document.getElementById("activeJudgeBadge").classList.remove("hidden");
+      document.getElementById("loginScreen").classList.add("hidden");
+
+      // Jump to the first uncommitted participant automatically
+      const firstUncommitted = PARTICIPANTS.findIndex(p => !getRecord(judgeName, p).committed);
+      if (firstUncommitted === -1) {
+        showCompletedScreen();
+      } else {
+        appState.currentIndex = firstUncommitted;
+        renderScoringScreen();
+      }
+    }
+
+    // --- HELPER: GET OR CREATE SCORE RECORD ---
+    function getRecord(judge, participant) {
+      let rec = appState.scores.find(s => s.judge === judge && s.participant === participant);
+      if (!rec) {
+        rec = {
+          judge,
+          participant,
+          criteria: {
+            creativity: { val: "", locked: false },
+            choreography: { val: "", locked: false },
+            entertainment: { val: "", locked: false },
+            costume: { val: "", locked: false },
+            teamwork: { val: "", locked: false },
+            overall: { val: "", locked: false }
+          },
+          total: 0,
+          committed: false
+        };
+        appState.scores.push(rec);
+      }
+      return rec;
+    }
+
+    // --- SCREEN 2: SCORING DASHBOARD ---
+    function renderScoringScreen() {
+      document.getElementById("completedScreen").classList.add("hidden");
+      document.getElementById("scoringScreen").classList.remove("hidden");
+
+      const participant = PARTICIPANTS[appState.currentIndex];
+      const rec = getRecord(appState.currentJudge, participant);
+
+      // Render Participant Tabs
+      const tabsEl = document.getElementById("participantTabs");
+      tabsEl.innerHTML = "";
+      PARTICIPANTS.forEach((p, idx) => {
+        const pRec = getRecord(appState.currentJudge, p);
+        const isActive = idx === appState.currentIndex;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.onclick = () => {
+          appState.currentIndex = idx;
+          renderScoringScreen();
+        };
+
+        let style = "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100";
+        if (isActive) style = "border-indigo-600 bg-indigo-50 text-indigo-900 ring-2 ring-indigo-600/20";
+        else if (pRec.committed) style = "border-emerald-200 bg-emerald-50 text-emerald-800";
+
+        btn.className = `border rounded-lg p-2.5 text-left transition flex flex-col justify-between ${style}`;
+        btn.innerHTML = `
+          <span class="text-[11px] font-bold uppercase opacity-70">Group ${idx + 1} ${pRec.committed ? "✓" : ""}</span>
+          <span class="text-xs font-semibold line-clamp-2 mt-0.5">${escapeHtml(p)}</span>
+        `;
+        tabsEl.appendChild(btn);
+      });
+
+      document.getElementById("progressText").textContent = `Group ${appState.currentIndex + 1} of ${PARTICIPANTS.length}`;
+      document.getElementById("participantTitle").textContent = participant;
+
+      const committedBadge = document.getElementById("committedBadge");
+      const commitBtn = document.getElementById("commitBtn");
+
+      if (rec.committed) {
+        committedBadge.classList.remove("hidden");
+        commitBtn.disabled = true;
+        commitBtn.textContent = "Score Committed ✓";
+      } else {
+        committedBadge.classList.add("hidden");
+        commitBtn.disabled = false;
+        commitBtn.textContent = appState.currentIndex < PARTICIPANTS.length - 1
+          ? "Commit Final Score & Next →"
+          : "Commit Final Score & Finish ✓";
+      }
+
+      // Render Criteria Inputs with Individual Lock/Unlock
+      const container = document.getElementById("criteriaContainer");
+      container.innerHTML = "";
+
+      CRITERIA_CONFIG.forEach(crit => {
+        const itemState = rec.criteria[crit.key];
+        const isLocked = rec.committed || itemState.locked;
+
+        const row = document.createElement("div");
+        row.className = `pt-4 first:pt-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${isLocked ? "opacity-90" : ""}`;
+
+        row.innerHTML = `
+          <div class="flex-1">
+            <label class="font-semibold text-slate-800 text-base block">${crit.label}</label>
+            <span class="text-xs text-slate-500">Maximum: <strong>${crit.max}%</strong></span>
+          </div>
+          <div class="flex items-center gap-2.5">
+            <div class="relative w-28">
+              <input
+                type="number"
+                step="0.5"
+                min="0"
+                max="${crit.max}"
+                value="${itemState.val}"
+                ${isLocked ? "disabled" : ""}
+                oninput="handleScoreInput('${crit.key}', ${crit.max}, this)"
+                placeholder="0 - ${crit.max}"
+                class="w-full border ${isLocked ? "bg-slate-100 border-slate-300 text-slate-600 font-bold" : "bg-white border-indigo-300 text-slate-900 font-bold"} rounded-lg px-3 py-2.5 text-right pr-7 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <span class="absolute right-2.5 top-2.5 text-slate-400 text-sm font-semibold">%</span>
+            </div>
+            ${!rec.committed ? `
+              <button
+                type="button"
+                onclick="toggleCriterionLock('${crit.key}', ${crit.max})"
+                class="px-3.5 py-2.5 rounded-lg font-semibold text-xs uppercase tracking-wide transition flex items-center gap-1.5 ${
+                  itemState.locked
+                    ? "bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300"
+                    : "bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm"
+                }"
+              >
+                ${itemState.locked ? "🔒 Locked" : "🔓 Lock & Save"}
+              </button>
+            ` : `
+              <span class="px-3 py-2 text-xs font-bold text-emerald-700 bg-emerald-50 rounded-lg border border-emerald-200">🔒 Final</span>
+            `}
+          </div>
+        `;
+        container.appendChild(row);
+      });
+
+      recalculateTotal();
+    }
+
+    function handleScoreInput(key, max, inputEl) {
+      let val = parseFloat(inputEl.value);
+      if (val > max) {
+        val = max;
+        inputEl.value = max;
+      } else if (val < 0) {
+        val = 0;
+        inputEl.value = 0;
+      }
+      const rec = getRecord(appState.currentJudge, PARTICIPANTS[appState.currentIndex]);
+      rec.criteria[key].val = inputEl.value === "" ? "" : val;
+      recalculateTotal();
+    }
+
+    async function toggleCriterionLock(key, max) {
+      const participant = PARTICIPANTS[appState.currentIndex];
+      const rec = getRecord(appState.currentJudge, participant);
+      const item = rec.criteria[key];
+
+      // If locking, validate value first
+      if (!item.locked) {
+        if (item.val === "" || isNaN(Number(item.val))) {
+          alert(`Please enter a score (0 to ${max}%) before locking this criterion.`);
+          return;
+        }
+        item.locked = true;
+      } else {
+        item.locked = false;
+      }
+
+      renderScoringScreen();
+      await syncRecordToSheets(rec, false);
+    }
+
+    function recalculateTotal() {
+      const rec = getRecord(appState.currentJudge, PARTICIPANTS[appState.currentIndex]);
+      let sum = 0;
+      CRITERIA_CONFIG.forEach(c => {
+        sum += Number(rec.criteria[c.key].val) || 0;
+      });
+      rec.total = Math.round(sum * 100) / 100;
+      document.getElementById("totalScoreDisplay").textContent = rec.total;
+      return rec.total;
+    }
+
+    async function syncRecordToSheets(rec, isCommit) {
+      setSyncStatus("Saving to Google Sheets...");
+      try {
+        await fetch(SCRIPT_URL, {
+          method: "POST",
+          body: JSON.stringify({
+            action: "saveScore",
+            judge: rec.judge,
+            participant: rec.participant,
+            criteria: rec.criteria,
+            committed: isCommit
+          })
+        });
+        setSyncStatus("Saved to Google Sheets ✓");
+      } catch (err) {
+        setSyncStatus("⚠️ Sync failed - check internet");
+        console.error(err);
+      }
+    }
+
+    // --- FINAL CONFIRMATION & COMMIT ---
+    function openConfirmModal() {
+      const participant = PARTICIPANTS[appState.currentIndex];
+      const rec = getRecord(appState.currentJudge, participant);
+
+      // Ensure all criteria have numbers entered
+      for (const c of CRITERIA_CONFIG) {
+        if (rec.criteria[c.key].val === "" || isNaN(Number(rec.criteria[c.key].val))) {
+          alert(`Please enter a score for "${c.label}" before committing.`);
+          return;
+        }
+      }
+
+      document.getElementById("modalParticipantName").textContent = participant;
+      const listEl = document.getElementById("modalSummaryList");
+      listEl.innerHTML = CRITERIA_CONFIG.map(c => `
+        <div class="flex justify-between">
+          <span class="text-slate-600">${c.label}</span>
+          <span class="font-bold text-slate-900">${rec.criteria[c.key].val}% / ${c.max}%</span>
+        </div>
+      `).join("");
+
+      document.getElementById("modalTotalScore").textContent = `${recalculateTotal()}%`;
+      document.getElementById("confirmModal").classList.remove("hidden");
+    }
+
+    function closeConfirmModal() {
+      document.getElementById("confirmModal").classList.add("hidden");
+    }
+
+    async function executeFinalCommit() {
+      const btn = document.getElementById("confirmCommitBtn");
+      btn.disabled = true;
+      btn.textContent = "Committing...";
+
+      const participant = PARTICIPANTS[appState.currentIndex];
+      const rec = getRecord(appState.currentJudge, participant);
+
+      // Lock all criteria and mark committed
+      CRITERIA_CONFIG.forEach(c => rec.criteria[c.key].locked = true);
+      rec.committed = true;
+
+      await syncRecordToSheets(rec, true);
+
+      btn.disabled = false;
+      btn.textContent = "Yes, Commit Score";
+      closeConfirmModal();
+
+      // Advance to next uncommitted group or completion screen
+      const nextIndex = PARTICIPANTS.findIndex((p, idx) => idx > appState.currentIndex && !getRecord(appState.currentJudge, p).committed);
+      const anyRemaining = PARTICIPANTS.findIndex(p => !getRecord(appState.currentJudge, p).committed);
+
+      if (nextIndex !== -1) {
+        appState.currentIndex = nextIndex;
+        renderScoringScreen();
+      } else if (anyRemaining !== -1) {
+        appState.currentIndex = anyRemaining;
+        renderScoringScreen();
+      } else {
+        showCompletedScreen();
+      }
+    }
+
+    function showCompletedScreen() {
+      document.getElementById("scoringScreen").classList.add("hidden");
+      document.getElementById("completedScreen").classList.remove("hidden");
+      document.getElementById("doneJudgeName").textContent = appState.currentJudge;
+    }
+
+    function reviewScores() {
+      appState.currentIndex = 0;
+      renderScoringScreen();
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+  </script>
+</body>
+</html>
